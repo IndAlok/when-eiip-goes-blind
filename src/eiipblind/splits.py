@@ -15,7 +15,6 @@ from eiipblind.errors import EiipBlindError, LeakageError
 from eiipblind.seeds import derive_seed
 
 S4_TRAIN = {str(c) for c in range(1, 19)}
-S4_VAL = {"19", "20"}
 S4_TEST = {"21", "22", "X"}
 
 
@@ -49,9 +48,9 @@ def greedy_group_folds(
     max_attempts: int = 100,
     strict: bool = True,
 ) -> tuple[dict[str, int], int]:
-    """Locked stratified greedy gene-to-fold assignment (Section 11.1).
+    """Stratified greedy gene-to-fold assignment with the deviation in S3_DEVIATION.
 
-    Cost per candidate fold = 1.0*(size share - 1/K)^2 + 2.0*(fold pi - pi)^2 + 1.0*(fold C>T - C>T)^2.
+    The candidate cost is the increase in deviation after adding the gene to a fold.
     Accept when every fold's pi and C>T share are within ±20% relative of the global values. With
     ``strict=False`` (inner CV on small sets) the last attempt is returned instead of raising.
     """
@@ -133,7 +132,7 @@ def make_folds(ann: pd.DataFrame, scheme: str, seed: int, n_folds: int = 5) -> t
         tr, te = idx[np.isin(chrom, list(S4_TRAIN))], idx[np.isin(chrom, list(S4_TEST))]
         te = te[~np.isin(groups[te], list(set(groups[tr])))]
         folds = [Fold("S4", 0, tr, te)]
-        info.update(train=["1-18"], val=sorted(S4_VAL), test=sorted(S4_TEST), n_train=len(tr), n_test=len(te))
+        info.update(train=["1-18"], test=sorted(S4_TEST), n_train=len(tr), n_test=len(te))
     else:
         raise SplitError(f"unknown scheme {scheme}")
     if scheme != "S1":

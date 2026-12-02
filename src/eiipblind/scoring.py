@@ -1,13 +1,12 @@
 """Export trained headline models and score new variants with them (used by the demo UI).
 
-Exported bundles hold only model weights, feature column names and summary metadata — never the
-training variant list.
+Exported bundles hold fitted parameters, feature column names and summary metadata.
 """
 
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +17,7 @@ import pandas as pd
 from eiipblind import __version__
 from eiipblind.annotate import annotate, extract_windows
 from eiipblind.config import Experiment
+from eiipblind.errors import ConfigError
 from eiipblind.features import arm_spec, build_feature_table
 from eiipblind.genome import Annotation, Reference
 from eiipblind.models import fit_nested, model_seed, score
@@ -61,6 +61,7 @@ class Scored:
     ref_windows: list[str]
     alt_windows: list[str]
     features: pd.DataFrame | None
+    warnings: list[str] = field(default_factory=list)
 
 
 def score_variants(variants: pd.DataFrame, ref_g: Reference, gtf: Annotation,
@@ -81,35 +82,61 @@ def score_variants(variants: pd.DataFrame, ref_g: Reference, gtf: Annotation,
     if good.empty:
         return Scored(ann, [], [], None)
     refs, alts, _ = extract_windows(good, ref_g, w)
-    arms = sorted({a for a in bundles} | {"S_eiip", "S_voss", "S_zcurve", "B_eiip", "B_voss", "B_zcurve"})
-    feats = build_feature_table(good, refs, alts, arms)
-    for arm, b in bundles.items():
-        cols = b["card"]["columns"]
-        if b["card"]["w"] != w or any(c not in feats.columns for c in cols):
+    warnings = []
+    compatible = {}
+    for arm, bundle in bundles.items():
+        card = bundle["card"]
+        if card["w"] != w:
+            warnings.append(f"Skipped {arm}. Its model uses a {card['w']}-bp window and this request uses {w} bp.")
             continue
+        try:
+            spec = arm_spec(arm, w)
+        except ConfigError:
+            warnings.append(f"Skipped {arm}. The demo does not recognise this feature arm.")
+            continue
+        if tuple(card["columns"]) != spec.columns:
+            warnings.append(f"Skipped {arm}. Its feature columns do not match the features built by the demo.")
+            continue
+        compatible[arm] = bundle
+    arms = sorted(compatible.keys() | {"S_eiip", "S_voss", "S_zcurve", "B_eiip", "B_voss", "B_zcurve"})
+    feats = build_feature_table(good, refs, alts, arms)
+    for arm, b in compatible.items():
+        cols = b["card"]["columns"]
         ann.loc[ok, f"score_{arm}"] = score(b["model"], feats[cols].to_numpy(dtype=float))
     for c in ("dP_eiip", "dSNR_eiip", "dP_voss_sum", "dSNR_voss_sum", "dP_z_x", "dP_z_y", "dP_z_z"):
         ann.loc[ok, c] = feats[c].to_numpy()
-    return Scored(ann, refs, alts, feats)
+    return Scored(ann, refs, alts, feats, warnings)
 
 
 def read_vcf(text: str) -> pd.DataFrame:
     """Minimal VCF / ``chr pos ref alt`` reader: SNVs only, multi-allelic ALT split."""
     rows = []
+    vcf = False
     for line in text.splitlines():
         line = line.strip()
+        if line.startswith("#CHROM"):
+            vcf = True
         if not line or line.startswith("#"):
             continue
         f = line.split()
-        if len(f) >= 5 and f[2].upper() not in {"A", "C", "G", "T"}:
-            chrom, pos, ref, alts = f[0], f[1], f[3], f[4]  # VCF: CHROM POS ID REF ALT
+        if vcf or len(f) >= 8 or (len(f) >= 5 and f[2].upper() not in {"A", "C", "G", "T"}):
+            if len(f) < 5:
+                continue
+            chrom, pos, _, ref, alts = f[:5]
         elif len(f) >= 4:
-            chrom, pos, ref, alts = f[0], f[1], f[2], f[3]
+            chrom, pos, ref, alts = f[:4]
         else:
             continue
-        for alt in alts.split(","):
-            if len(ref) == 1 and len(alt) == 1 and ref.upper() in "ACGT" and alt.upper() in "ACGT":
-                rows.append({"chrom": chrom, "pos": int(pos), "ref": ref.upper(), "alt": alt.upper()})
+        try:
+            position = int(pos)
+        except ValueError:
+            continue
+        if position <= 0:
+            continue
+        ref = ref.upper()
+        for alt in alts.upper().split(","):
+            if ref in {"A", "C", "G", "T"} and alt in {"A", "C", "G", "T"} and alt != ref:
+                rows.append({"chrom": chrom, "pos": position, "ref": ref, "alt": alt})
     return pd.DataFrame(rows, columns=["chrom", "pos", "ref", "alt"]).drop_duplicates()
 
 

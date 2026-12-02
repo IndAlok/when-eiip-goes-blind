@@ -84,7 +84,9 @@ def generate(out: Path, seed: int = GLOBAL_SEED, genes_per_chrom: int = 30, vari
                 gtf.append(f"chr{chrom}\tSYN\texon\t{s}\t{e}\t.\t{strand}\t.\t{attrs}")
                 gtf.append(f"chr{chrom}\tSYN\tCDS\t{s}\t{e}\t.\t{strand}\t{frame}\t{attrs}")
                 done += e - s + 1
-            # Synonymous candidates (skip start and stop codons).
+            # Sample all synonymous single-base candidates in the sense codons used here. Most
+            # change the third base. Some leucine and arginine codons allow a first-base change.
+            # The standard code gives no single-base synonymous change at the second base here.
             cds_to_gene = [i for a, b in seg_coding for i in range(a, b + 1)]
             sites = []
             for ci in range(1, n_codons - 1):
@@ -141,7 +143,7 @@ def generate(out: Path, seed: int = GLOBAL_SEED, genes_per_chrom: int = 30, vari
         stale.unlink()
     (out / "annotation.gtf").write_text("##description: synthetic GRCh37-style fixture\n" + "\n".join(gtf) + "\n",
                                         encoding="utf-8", newline="\n")
-    header = "chr\tpos\tref\talt\tGene name\t4\n"
+    header = "chr\tpos\tref\talt\tGene name\tlabel\n"
     for name, labs in (("ids", labels), ("ids_null", null)):
         for split, mask in (("train", ~is_test), ("test", is_test)):
             rows = [f"{c['chrom']}\t{c['pos']}\t{c['ref']}\t{c['alt']}\t{c['gene']}\t{lab}"

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import os
 import random
 
 import numpy as np
@@ -22,12 +21,11 @@ def derive_seed(base: int, *labels: str) -> int:
 
 
 def set_global_seed(seed: int = GLOBAL_SEED) -> None:
-    """Seed Python's ``random``, NumPy's legacy global RNG and ``PYTHONHASHSEED``."""
+    """Seed Python's random generator and NumPy's legacy global generator."""
     if not 0 <= seed < 2**32:
         raise ValueError(f"seed must be in [0, 2**32), got {seed}")
     random.seed(seed)
     np.random.seed(seed)  # noqa: NPY002 - legacy global state seeded for third-party code
-    os.environ["PYTHONHASHSEED"] = str(seed)
 
 
 def rng(*labels: str, base: int = GLOBAL_SEED) -> np.random.Generator:

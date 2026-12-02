@@ -15,6 +15,7 @@ from sklearn.model_selection import ParameterGrid
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.svm import SVC
+from threadpoolctl import threadpool_limits
 
 from eiipblind.config import ModelSpec
 from eiipblind.errors import ConfigError
@@ -95,6 +96,9 @@ def make_pipeline(name: str, params: dict[str, Any], seed: int, columns: tuple[s
 
 def score(model: Pipeline, x: np.ndarray) -> np.ndarray:
     """Ranking score: positive-class probability, else the decision function."""
+    if isinstance(model[-1], LogisticRegression):
+        with threadpool_limits(limits=1, user_api="blas"):
+            return model.predict_proba(x)[:, 1]
     if hasattr(model, "predict_proba") and hasattr(model[-1], "predict_proba"):
         return model.predict_proba(x)[:, 1]
     return model.decision_function(x)
@@ -107,6 +111,7 @@ class FittedModel:
     inner_scores: dict[str, float] = field(default_factory=dict)
 
 
+@threadpool_limits.wrap(limits=1, user_api="blas")
 def fit_nested(
     x: np.ndarray,
     y: np.ndarray,

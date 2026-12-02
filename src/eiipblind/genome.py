@@ -5,6 +5,7 @@ from __future__ import annotations
 import gzip
 import pickle
 import re
+import tempfile
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -13,6 +14,7 @@ import numpy as np
 
 from eiipblind.constants import HG19_CHR1_LENGTH
 from eiipblind.errors import BuildGuardError, MissingArtifactError
+from eiipblind.hashing import verify_sha256
 
 
 class Reference:
@@ -204,17 +206,23 @@ def parse_gtf_cds(path: Path) -> list[Transcript]:
     return list(txs.values())
 
 
-def download(url: str, out: Path, decompress_gz: bool = False) -> Path:
-    """Stream ``url`` to ``out`` (optionally gunzipping on the fly); skips files that already exist."""
+def download(url: str, out: Path, expected_sha256: str, decompress_gz: bool = False) -> Path:
+    """Verify existing files and check new downloads before moving them into place."""
     import shutil
     import urllib.request
 
     if out.is_file():
+        verify_sha256(out, expected_sha256)
         return out
     out.parent.mkdir(parents=True, exist_ok=True)
-    tmp = out.with_suffix(out.suffix + ".part")
-    with urllib.request.urlopen(url) as resp, tmp.open("wb") as dst:  # noqa: S310 - fixed https URLs
-        src = gzip.GzipFile(fileobj=resp) if decompress_gz else resp
-        shutil.copyfileobj(src, dst, length=1 << 20)
-    tmp.replace(out)
+    with tempfile.TemporaryDirectory(dir=out.parent) as scratch:
+        tmp = Path(scratch) / out.name
+        with urllib.request.urlopen(url) as resp, tmp.open("wb") as dst:  # noqa: S310 - fixed https URLs
+            if decompress_gz:
+                with gzip.GzipFile(fileobj=resp) as src:
+                    shutil.copyfileobj(src, dst, length=1 << 20)
+            else:
+                shutil.copyfileobj(resp, dst, length=1 << 20)
+        verify_sha256(tmp, expected_sha256)
+        tmp.replace(out)
     return out

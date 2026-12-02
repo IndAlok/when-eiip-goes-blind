@@ -1,7 +1,6 @@
 """Configuration: profile YAML (data paths) and experiment YAML (arms, splits, models, comparisons).
 
-Loading order (later wins): ``configs/default.yaml`` -> ``configs/profiles/<profile>.yaml`` -> ``--set``
-dotted overrides. ``run_id = sha256(resolved_yaml + git_commit)[:12]``.
+Loading order (later wins): ``configs/default.yaml``, then the profile YAML, then ``--set`` overrides.
 """
 
 from __future__ import annotations
@@ -191,12 +190,20 @@ def resolved_yaml(*models: BaseModel) -> str:
     )
 
 
-def run_id(cfg: Config, exp: Experiment, git_commit: str) -> str:
-    return sha256_text(resolved_yaml(cfg, exp) + git_commit)[:12]
+def run_id(cfg: Config, exp: Experiment, git_commit: str, models: list[str], bootstrap: int) -> str:
+    settings = yaml.safe_dump({"models": models, "bootstrap": bootstrap}, sort_keys=True)
+    return sha256_text(resolved_yaml(cfg, exp) + git_commit + "\n" + settings)[:12]
 
 
 def current_git_commit(root: Path | None = None) -> str:
     try:
+        dirty = subprocess.run(
+            ["git", "--no-optional-locks", "status", "--porcelain", "--untracked-files=normal", "--",
+             "src", "configs", "pyproject.toml", "uv.lock", ".python-version"],
+            cwd=root, capture_output=True, text=True, check=True, timeout=10,
+        )
+        if dirty.stdout:
+            return "uncommitted"
         out = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True,
                              check=True, timeout=10)
     except (OSError, subprocess.SubprocessError):
@@ -211,7 +218,7 @@ def project_root() -> Path:
         pp = cand / "pyproject.toml"
         if pp.is_file() and 'name = "when-eiip-goes-blind"' in pp.read_text(encoding="utf-8", errors="ignore"):
             return cand
-    return here
+    raise ConfigError("project root not found. Run from a checkout containing this project's pyproject.toml.")
 
 
 def resolve(root: Path, p: str | None) -> Path | None:

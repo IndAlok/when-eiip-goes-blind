@@ -126,20 +126,33 @@ def annotate(df: pd.DataFrame, ref_g: Reference, ann: Annotation) -> pd.DataFram
     """Add transcript, strand, phase, synonymity, mutation classes and an ``exclude_reason``."""
     rows = []
     for chrom, pos, ref, alt in df[["chrom", "pos", "ref", "alt"]].itertuples(index=False):
-        g = ref_g.base(chrom, pos)
+        try:
+            g = ref_g.base(chrom, pos)
+            left, right = ref_g.base(chrom, pos - 1) or "N", ref_g.base(chrom, pos + 1) or "N"
+        except KeyError:
+            g, left, right = "", "N", "N"
         rec = {"genome_ref": g}
         if g != ref:
             rec["exclude_reason"] = "ref_mismatch"
         else:
             rec.update(_annotate_one(ref_g, ann, chrom, pos, ref, alt))
             rec["exclude_reason"] = "" if rec.get("in_cds") else "not_in_cds"
-        left, right = ref_g.base(chrom, pos - 1) or "N", ref_g.base(chrom, pos + 1) or "N"
         rec["sbs6"] = sbs6_class(ref, alt)
         rec["sbs96"] = sbs96_label(left, ref, alt, right)
         rows.append(rec)
-    out = pd.concat([df.reset_index(drop=True), pd.DataFrame(rows)], axis=1)
-    out["encoded"] = np.where(out["in_cds"].fillna(False).astype(bool),
-                              out["ref_coding"].fillna("") + ">" + out["alt_coding"].fillna(""), "")
+    fields = [
+        "genome_ref", "in_cds", "transcript_id", "gene_id", "gene_name", "strand", "cds_pos", "codon_phase",
+        "ref_coding", "alt_coding", "incomplete_cds", "transcript_fallback", "ref_codon", "alt_codon",
+        "synonymous_any", "exclude_reason", "sbs6", "sbs96",
+    ]
+    out = pd.concat([df.reset_index(drop=True), pd.DataFrame.from_records(rows, columns=fields)], axis=1)
+    for flag in ("in_cds", "synonymous_any", "transcript_fallback"):
+        out[flag] = out[flag].eq(True)
+    out["encoded"] = ""
+    coding = out["in_cds"]
+    out.loc[coding, "encoded"] = (
+        out.loc[coding, "ref_coding"].astype("string") + ">" + out.loc[coding, "alt_coding"].astype("string")
+    )
     out["eiip_blind"] = out["encoded"].isin(EIIP_BLIND_ENCODED)
     out["gene_group"] = gene_groups(out)
     return out
@@ -161,7 +174,7 @@ def gene_groups(df: pd.DataFrame) -> pd.Series:
         if ra != rb:
             parent[max(ra, rb)] = min(ra, rb)
 
-    gid = df.get("gene_id", pd.Series([None] * len(df))).fillna("")
+    gid = df.get("gene_id", pd.Series(index=df.index, dtype="string")).astype("string").fillna("")
     sym = df["gene_symbol"].fillna("")
     for g, s in zip(gid, sym, strict=True):
         if g and s:

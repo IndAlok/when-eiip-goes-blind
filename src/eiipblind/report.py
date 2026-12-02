@@ -1,4 +1,4 @@
-"""Public aggregate outputs: T1 ablation table, VERDICT.md and figures F1-F3."""
+"""Public aggregate tables, label lock, verdict and figures F1 through F5."""
 
 from __future__ import annotations
 
@@ -15,59 +15,50 @@ IST = timezone(timedelta(hours=5, minutes=30))
 
 PREREGISTERED_BLOCKS = """### SUCCESS (claim spectral encodings help)
 
-Any **one** of:
+Either of these rules can yield SUCCESS.
 
-1. Spectral features **significantly** beat Trivial Baseline B **and** beat or match narrow EPEL reproduction (Baseline A) on **overall** gene-grouped AUPRC; **or**
-2. Spectral **Voss** and/or **Z-curve** significantly beat **EIIP** spectral (or EIIP positional) on the **C>T** slice (gene-bootstrap 95% CI for ΔAUPRC excludes 0), with n_C>T adequate.
+1. PC1 has a positive 95% interval on S3, PC1A's upper bound reaches zero or higher, and PC1 has a positive point estimate on S2.
+2. PC2, PC3, PC4V or PC4Z has a positive 95% interval on the S3 C>T slice, with at least 30 variants and a positive S2 confirmation. PC4V and PC4Z compare with A_site on S3. Their S2 confirmations use PC2 and PC3, respectively, which compare with spectral EIIP.
 
-### PARTIAL SUCCESS (mechanistic claim holds; overall AUC similar)
+### PARTIAL SUCCESS
 
-- Encodings differ **by class as predicted**: EIIP collapses on C>T (AUPRC near chance or ≪ Voss); Voss/Z-curve retain signal on C>T; overall AUPRC may be statistically indistinguishable.
-- Report as support for the *encoding inductive bias* hypothesis even without overall SOTA gains.
+On C>T, EIIP AUPRC is at most 0.05 above prevalence or trails the best alternative spectral arm by at least 0.05. That arm's 95% lower bound exceeds prevalence and the slice has at least 30 variants.
 
 ### HONEST NEGATIVE (still a valid course project)
 
-- Spectral features ≈ Trivial Baseline B (CIs for ΔAUPRC cover 0; point estimates within ~0.01–0.02).
-- **Report verbatim:** “Period-3 / SNR deltas for single-nucleotide synonymous variants carry no detectable extra information beyond {Δv, codon phase, local ref P(1/3)} under gene-grouped evaluation.”
-- Still publish Baseline C/D comparisons and the encoding |Δv| heatmap—the negative result *tests a claim*.
+The exploratory PC5 comparisons are the sole input to this rule. Each interval must cover zero and each absolute point estimate must be at most 0.02.
 """
 
-HONEST_CLAIMS = """- **Novelty is NARROW but SAFE:** this is the first classical DSP spectral-Δ ranking of silent cancer drivers under Voss / Z-curve / EIIP encodings, with a per-class analysis of EIIP's C≈T blindness.
-- **Recurrence labels are PROXY labels, not wet-lab truth.** Positives = COSMIC recurrence r ≥ 7; negatives = r = 1.
-- **An honest negative (spectral ≈ trivial baseline) is a valid success for the project.** It falsifies a common DSP-for-SNV intuition and is reported with the same care as a positive result.
+HONEST_CLAIMS = """- The project evaluates period-3 DNA spectral changes under three encodings and reports whether rankings differ by substitution class.
+- Real-data labels use COSMIC recurrence as a proxy, with r ≥ 7 for positives and r = 1 for negatives.
+- The results address ranking performance under the stated splits and baselines.
 """
 
-NON_CLAIMS = """- We do NOT claim the first use of EIIP for synonymous drivers (EPEL already used positional EIIP).
-- We do NOT claim the first spectral SNP analysis (Bergach 2026 uses spectral residuals to *detect* SNPs).
-- We do NOT claim that spectral Δ is a biological driver mechanism.
-- No diagnostic or clinical claims.
+RELATED_WORK = """- EPEL used positional EIIP to rank synonymous cancer variants.
+- Cadet et al. used Fourier spectra of encoded amino acid sequences to study how mutations affect protein activity in iSAR. [BMC Bioinformatics 19, 382 (2018)](https://doi.org/10.1186/s12859-018-2407-8).
+- The scores and features are for research use.
 """
 
 INTERPRETATION = {
     "SUCCESS": (
         "A pre-registered success rule fired under gene-grouped evaluation, and the confirmatory S2 split "
-        "agrees in sign. The gain is measured against proxy recurrence labels, so it shows that spectral "
-        "deltas rank recurrent synonymous variants better than the stated baselines, not that they reflect "
-        "a driver mechanism."
+        "agrees in sign. The gain measures ranking performance against the stated baselines on proxy labels."
     ),
     "PARTIAL SUCCESS": (
-        "EIIP spectral features lose their signal on the C>T slice while Voss or Z-curve retain it, as the "
-        "encoding argument predicts. Overall ranking is not shown to improve, so the result supports the "
-        "encoding inductive-bias hypothesis only."
+        "EIIP spectral features lose signal on C>T while Voss or Z-curve retain it. The evidence concerns "
+        "an encoding difference on that substitution class."
     ),
     "HONEST NEGATIVE": (
         "Period-3 / SNR deltas for single-nucleotide synonymous variants carry no detectable extra "
-        "information beyond {Δv, codon phase, local ref P(1/3)} under gene-grouped evaluation. This tests "
-        "and falsifies a common DSP-for-SNV intuition."
+        "information beyond {Δv, codon phase, local ref P(1/3)} under gene-grouped evaluation."
     ),
     "INCONCLUSIVE": (
         "No pre-registered pattern was met. Confidence intervals and point estimates do not support either a "
         "positive or a clean negative reading, so no claim is made."
     ),
     "NOT EVALUABLE": (
-        "The experiment did not produce every comparison the pre-registered rules need (see the notes), so "
-        "no verdict is issued. Run an experiment that includes the S2 and S3 splits and the arms A_site, "
-        "B_voss, S_eiip, S_voss, S_zcurve and SB_voss at the primary window."
+        "The pre-registered rules require the headline model and the listed comparisons at the primary "
+        "window, including the S2 confirmations."
     ),
 }
 
@@ -110,27 +101,28 @@ def write_verdict(
     header: dict[str, str],
     deviations: list[str],
 ) -> None:
-    lines = ["# VERDICT — When EIIP Goes Blind", ""]
+    lines = ["# Verdict for When EIIP Goes Blind", ""]
     lines += [f"- {k}: {v}" for k, v in header.items()]
-    lines += ["", "## Outcome", "", f"**{outcome}** — {rule}", "", "## Pre-registered rules", "", PREREGISTERED_BLOCKS,
+    lines += ["", "## Outcome", "", f"**{outcome}**. {rule}", "", "## Pre-registered rules", "", PREREGISTERED_BLOCKS,
               "## Evidence table", "",
-              "| ID | A | B | slice | split | ΔAUPRC | 95% CI | B | redraws | n | π | significant | pre-registered |",
-              "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+              "| ID | Model | A | B | slice | split | ΔAUPRC | 95% CI | B | redraws | n | π | significant | pre-registered |",
+              "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for r in comps.itertuples(index=False):
         sig = "yes" if r.ci_low > 0 or r.ci_high < 0 else "no"
         lines.append(
-            f"| {r.id} | {r.a} | {r.b} | {r.slice} | {r.split} | {r.delta:+.4f} | "
+            f"| {r.id} | {r.model} | {r.a} | {r.b} | {r.slice} | {r.split} | {r.delta:+.4f} | "
             f"[{r.ci_low:+.4f}, {r.ci_high:+.4f}] | {r.b_reps} | {r.redraws} | {r.n} | {r.pi:.3f} | {sig} | "
             f"{'yes' if r.preregistered else 'no'} |"
         )
     if len(per_class):
-        lines += ["", "**Per-class AUPRC (F2 arms; primary split, headline model, primary window)**", "",
+        model = header["Per-class figures model"]
+        lines += ["", f"**Per-class AUPRC for {model} at the primary split and window**", "",
                   "| arm | slice | AUPRC | 95% CI | n_c | π_c |", "|---|---|---|---|---|---|"]
         for r in per_class.itertuples(index=False):
             lines.append(f"| {r.arm} | {r.slice} | {_fmt(r.auprc)} | [{_fmt(r.ci_low)}, {_fmt(r.ci_high)}] | "
                          f"{r.n} | {_fmt(r.pi)} |")
     lines += ["", "## Deviations", ""] + ([f"- {d}" for d in deviations] or ["None"])
-    lines += ["", "## Honest claims", "", HONEST_CLAIMS, "## Non-claims", "", NON_CLAIMS,
+    lines += ["", "## Scope", "", HONEST_CLAIMS, "## Related work", "", RELATED_WORK,
               "## Interpretation", "", INTERPRETATION[outcome], ""]
     path.write_text("\n".join(lines), encoding="utf-8", newline="\n")
 
@@ -168,7 +160,7 @@ def f1_delta_v(out: Path) -> pd.DataFrame:
     axes[0].imshow(top.to_numpy(), cmap="viridis", aspect="auto")
     axes[0].set_xticks(range(6), SBS6)
     axes[0].set_yticks(range(len(top)), top.index)
-    axes[0].set_title("|Δv| — Voss / Z-curve")
+    axes[0].set_title("|Δv| for Voss and Z-curve")
     for i in range(len(top)):
         for j in range(6):
             axes[0].text(j, i, f"{top.iat[i, j]:.2f}", ha="center", va="center", color="w", fontsize=7)
@@ -190,13 +182,16 @@ def f2_per_class(per_class: pd.DataFrame, out: Path) -> None:
     for k, arm in enumerate(arms):
         d = per_class[per_class["arm"] == arm].set_index("slice").reindex(slices)
         x = np.arange(len(slices)) + (k - (len(arms) - 1) / 2) * width
-        err = np.vstack([d["auprc"] - d["ci_low"], d["ci_high"] - d["auprc"]])
-        ax.bar(x, d["auprc"], width, yerr=np.nan_to_num(err), capsize=2, label=arm)
+        ax.bar(x, d["auprc"], width, label=arm)
+        has_interval = d["ci_low"].notna() & d["ci_high"].notna()
+        lo, hi = d.loc[has_interval, "ci_low"], d.loc[has_interval, "ci_high"]
+        ax.errorbar(x[has_interval.to_numpy()], (lo + hi) / 2, yerr=(hi - lo) / 2,
+                    fmt="none", ecolor="black", capsize=2)
     pis = per_class.drop_duplicates("slice").set_index("slice").reindex(slices)["pi"]
     for i, p in enumerate(pis):
         ax.hlines(p, i - 0.45, i + 0.45, colors="k", linestyles="dashed", linewidth=1)
     ax.set_xticks(range(len(slices)), slices)
-    ax.set_ylabel("AUPRC (gene-bootstrap 95% CI); dashed = π_c")
+    ax.set_ylabel("AUPRC (gene-bootstrap 95% CI). Dashed = π_c")
     ax.set_ylim(0, 1)
     ax.legend(ncol=len(arms), fontsize=8, loc="upper center")
     fig.tight_layout()
@@ -229,11 +224,11 @@ def f3_roc_pr(curves: dict[str, tuple[np.ndarray, np.ndarray]], out: Path) -> No
 
 
 def f4_workflow(out: Path) -> None:
-    """Workflow schematic (protocol box order)."""
+    """Workflow schematic in pipeline order."""
     plt = _plt()
-    steps = ["EPEL IDs / COSMIC", "Label lock", "Annotate\n(hg19, GENCODE lift37)", "Windows\n(W = 51/101/201)",
-             "Encodings\n(EIIP, Voss, Z-curve)", "Spectral + baseline\nfeatures", "Gene-grouped splits\n(S1-S4)",
-             "Models\n(LR, RF)", "Metrics, bootstrap,\nablations", "VERDICT, figures"]
+    steps = ["Variants and labels", "Annotate variants", "Coding-strand\nwindows", "Splits and\nleakage audit",
+             "Label lock", "Spectral and\nbaseline features", "Model fitting", "Rank held-out variants",
+             "Metrics and\nbootstrap intervals", "Verdict, tables\nand figures"]
     fig, ax = plt.subplots(figsize=(12, 3.2))
     ax.set_xlim(0, 5 * 2.4)
     ax.set_ylim(0, 2.6)
@@ -278,14 +273,30 @@ def f5_reliability(y: np.ndarray, p: np.ndarray, label: str, out: Path, bins: in
 
 
 EXTERNAL_TOOLS = ("E_epel_full", "E_silva", "E_trap", "E_synvep", "E_preddsmc", "E_epsmic")
+EXTERNAL_NOTES = {
+    "E_epel_full": "Published EPEL test scores from the full feature stack. S1 shares genes with training.",
+    "E_silva": "Needs scores from the SilVA hg19 VCF pipeline and its reference feature data.",
+    "E_trap": "Needs an hg19 TraP score download indexed by position and allele.",
+    "E_synvep": "Needs synVep scores for hg19 VCF calls and a rule for combining transcript scores.",
+    "E_preddsmc": "Needs PredDSMC scores for these calls or the fitted predictor and its 20 input features.",
+    "E_epsmic": "Uses the published EPEL consensus test subset. AUPRC depends on this subset's prevalence.",
+}
+
+
+def _read_score_column(path: Path, column: str) -> pd.Series:
+    df = pd.read_csv(path, sep=r"\s+", dtype={"chr": str, "pos": str})
+    key = df["chr"].str.replace(r"^chr", "", regex=True) + "_" + df["pos"] + "_" + df["ref"] + "_" + df["alt"]
+    return pd.Series(df[column].astype(float).to_numpy(), index=key)
 
 
 def read_epel_scores(path: Path) -> pd.Series:
     """EPEL final test scores (``chr pos ref alt score``), indexed by variant key."""
-    df = pd.read_csv(path, sep=r"\s+", header=0, dtype=str)
-    df.columns = ["chr", "pos", "ref", "alt", "score", *df.columns[5:]]
-    key = df["chr"].str.replace(r"^chr", "", regex=True) + "_" + df["pos"] + "_" + df["ref"] + "_" + df["alt"]
-    return pd.Series(df["score"].astype(float).to_numpy(), index=key)
+    return _read_score_column(path, "score")
+
+
+def read_epsmic_scores(path: Path) -> pd.Series:
+    """Published epSMic scores from EPEL's consensus test table."""
+    return _read_score_column(path, "epSMic")
 
 
 def t2_external(ann: pd.DataFrame, folds_by_scheme: dict, external: dict[str, pd.Series]) -> pd.DataFrame:
@@ -303,7 +314,8 @@ def t2_external(ann: pd.DataFrame, folds_by_scheme: dict, external: dict[str, pd
             s = external.get(tool)
             if s is None:
                 rows.append({"tool": tool, "split": scheme, "status": "not run", "n_overlap": 0,
-                             "AUPRC": "not run", "AUROC": "not run"})
+                             "pi_overlap": "", "AUPRC": "not run", "AUROC": "not run",
+                             "note": EXTERNAL_NOTES[tool]})
                 continue
             sc = s.reindex(keys[test]).to_numpy()
             ok = ~np.isnan(sc)
@@ -311,12 +323,11 @@ def t2_external(ann: pd.DataFrame, folds_by_scheme: dict, external: dict[str, pd
             good = ok.sum() > 0 and 0 < yy.sum() < len(yy)
             rows.append({"tool": tool, "split": scheme, "status": "ok" if good else "missing",
                          "n_overlap": int(ok.sum()),
+                         "pi_overlap": f"{yy.mean():.4f}" if ok.any() else "",
                          "AUPRC": f"{average_precision_score(yy, sc[ok]):.4f}" if good else "",
-                         "AUROC": f"{roc_auc_score(yy, sc[ok]):.4f}" if good else ""})
-    df = pd.DataFrame(rows)
-    df["note"] = np.where(df["tool"] == "E_epel_full", "full multi-feature stack (upper-bound reference); "
-                          "S1 shares genes between train and test", "")
-    return df
+                         "AUROC": f"{roc_auc_score(yy, sc[ok]):.4f}" if good else "",
+                         "note": EXTERNAL_NOTES[tool]})
+    return pd.DataFrame(rows, columns=["tool", "split", "status", "n_overlap", "pi_overlap", "AUPRC", "AUROC", "note"])
 
 
 def class_counts(ann: pd.DataFrame) -> pd.DataFrame:
@@ -331,11 +342,12 @@ def class_counts(ann: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def write_label_lock(path: Path, ann: pd.DataFrame, exclusions: dict[str, int], label_source: str,
-                     ids_sha: dict[str, str]) -> None:
+def write_label_lock(path: Path, ann: pd.DataFrame, exclusions: dict[str, int], retained_flags: dict[str, int],
+                     label_source: str, ids_sha: dict[str, str], *, synthetic: bool = False) -> None:
     y = ann["label"]
     tr, te = ann["epel_split"] == "train", ann["epel_split"] == "test"
     blind = ann["eiip_blind"].astype(bool)
+    first_synonymous = ann["synonymous_any"].astype(bool) & ~ann["transcript_fallback"].astype(bool)
     cls = ", ".join(f"{c}: {int((ann['sbs6'] == c).sum())}" for c in SBS6)
     phase = ", ".join(f"p={p}: {int((ann['codon_phase'] == p).sum())}" for p in range(3))
     lines = [
@@ -343,22 +355,22 @@ def write_label_lock(path: Path, ann: pd.DataFrame, exclusions: dict[str, int], 
         "- Lock version: 1",
         f"- Locked at (IST): {now_ist()}",
         f"- Label path: {label_source}",
-        "- Genome build: GRCh37 / hg19",
-        "- Positive rule: COSMIC recurrence r >= 7 (proxy driver); negative rule: r = 1 (proxy passenger)",
-        f"- Exclusions applied here: ref mismatch = {exclusions.get('ref_mismatch', 0)}; not in CDS = "
-        f"{exclusions.get('not_in_cds', 0)}; > 10% N in window = {exclusions.get('n_frac_gt_10pct', 0)}",
+        "- Genome build: synthetic GRCh37-style fixture" if synthetic else "- Genome build: GRCh37 / hg19",
+        "- Label rule: fixture generator plants a spectral signal and provides permuted labels for a null check."
+        if synthetic else "- Label rule: COSMIC recurrence r >= 7 for positives and r = 1 for negatives.",
+        f"- Exclusions: {exclusions['ref_mismatch']} reference mismatches, {exclusions['not_in_cds']} outside "
+        f"coding sequence and {exclusions['n_frac_gt_10pct']} with more than 10% N in a window.",
         f"- Counts: N = {len(ann)}, N+ = {int(y.sum())}, N- = {int((1 - y).sum())}, pi = {y.mean():.4f} "
         f"(train {y[tr].mean():.4f}, test {y[te].mean():.4f})",
         f"- Mutation classes (SBS-6): {cls}",
         f"- Encoded EIIP-blind subset (encoded C>T or T>C): n = {int(blind.sum())}, "
         f"pi = {y[blind].mean() if blind.any() else float('nan'):.4f}",
         f"- Codon phase: {phase}",
-        f"- Synonymous check: synonymous in selected transcript = "
-        f"{int((ann['synonymous_any'].astype(bool) & ~ann['transcript_fallback'].astype(bool)).sum())}; "
-        f"fallback transcript = {exclusions.get('transcript_fallback_kept', 0)}; not synonymous in any = "
-        f"{exclusions.get('not_synonymous_any_kept', 0)}",
-        f"- ID list SHA256: train {ids_sha.get('train', '')[:8]}…, test {ids_sha.get('test', '')[:8]}…",
-        "- Statement: labels are recurrence proxies, not experimental driver status.",
+        f"- Retained: {int(first_synonymous.sum())} synonymous in the "
+        f"first-ranked transcript, {retained_flags['transcript_fallback_kept']} using a fallback transcript "
+        f"and {retained_flags['not_synonymous_any_kept']} with no synonymous transcript.",
+        f"- Train ID list SHA256: {ids_sha['train']}",
+        f"- Test ID list SHA256: {ids_sha['test']}",
         "",
     ]
     path.write_text("\n".join(lines), encoding="utf-8", newline="\n")
